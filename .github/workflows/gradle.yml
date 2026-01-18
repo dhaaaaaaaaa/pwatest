@@ -1,0 +1,142 @@
+name: Java and Frontend CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create .env for CI
+        run: |
+          cat > .env << 'EOF'
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB=venlab
+
+          DB_USERNAME=postgres
+          DB_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
+          ADMIN_PASSWORD=${{ secrets.ADMIN_PASSWORD }}
+
+          DB_URL=jdbc:postgresql://localhost:5432/venlab
+          EOF
+
+
+      # 1) DB STARTEN (WICHTIG: ganz am Anfang!)
+      - name: Start database (docker compose)
+        run: docker compose up -d db
+
+      - name: Wait for database
+        run: |
+          for i in {1..60}; do
+            docker compose exec -T db pg_isready -U postgres -d venlab && exit 0
+            sleep 2
+          done
+          echo "DB not ready" && exit 1
+
+      # Optional: kurzer Check ob Daten da sind (hilft beim Debuggen)
+      - name: Verify database has data
+        run: |
+          docker compose exec -T db psql -U postgres -d venlab -c "SELECT COUNT(*) FROM log;"
+        continue-on-error: true
+
+      - name: Set up JDK 22
+        uses: actions/setup-java@v4
+        with:
+          java-version: '22'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for Gradle wrapper
+        run: chmod +x gradlew
+
+      # 2) Backend bauen/testen (DB läuft jetzt!)
+      - name: Build & run tests with Gradle
+        run: |
+          ./gradlew clean build --no-daemon
+          ls -l build/libs/
+        env:
+          SPRING_PROFILES_ACTIVE: test
+          DB_URL: jdbc:postgresql://localhost:5432/venlab
+          DB_USERNAME: postgres
+          DB_PASSWORD: Partly4More8annuaal
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SPRING_JPA_HIBERNATE_DDL_AUTO: update
+          SPRING_JPA_PROPERTIES_HIBERNATE_HBM2DDL_CREATE_NAMESPACES: true
+
+      # 3) Backend starten
+      - name: Start Backend in Background
+        run: |
+          JAR_FILE=$(ls build/libs/*.jar | grep -v plain | head -n 1)
+          echo "Starte Backend: $JAR_FILE"
+          java -jar "$JAR_FILE" > backend.log 2>&1 &
+        env:
+          SPRING_PROFILES_ACTIVE: test
+          DB_URL: jdbc:postgresql://localhost:5432/venlab
+          DB_USERNAME: postgres
+          DB_PASSWORD: Partly4More8annuaal
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+
+      - name: Wait for Backend
+        run: |
+          echo "Warte auf Backend..."
+          timeout 60s bash -c 'until curl -sf http://localhost:9090/ > /dev/null; do sleep 2; echo "Warte..."; done' || (echo "Backend Timeout!" && cat backend.log && exit 1)
+
+      # 4) Frontend + Cypress
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Build Frontend
+        working-directory: ./frontend
+        run: npm run build
+
+      - name: Cypress run
+        uses: cypress-io/github-action@v6
+        env:
+          CYPRESS_ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        with:
+          working-directory: ./frontend
+          start: npm run preview
+          wait-on: 'http://localhost:4173'
+          config: baseUrl=http://localhost:4173
+          spec: tests/e2e/full_scale_testing.cy.js
+
+      # Artifacts
+      - name: Upload Backend Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: build/reports/tests/test
+
+      - name: Upload Cypress Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-reports
+          path: frontend/cypress/reports
+
+      - name: Upload Backend Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-log
+          path: backend.log

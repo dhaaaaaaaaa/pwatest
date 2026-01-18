@@ -1,0 +1,10 @@
+.gradle
+build
+out
+target
+node_modules
+.idea
+.vscode
+backups
+frontend/node_modules
+.git
