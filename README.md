@@ -104,3 +104,48 @@ docker compose up -d --build
 **Bearbeitet:** Januar 2026
 **Gruppengröße:** 3 Personen
 # pwatest
+
+
+# PWA Abgabe LBulic und DHaas
+## PWA Theorie
+Eine PWA braucht folgende Dinge:
+- Normale Web-App die über eine URL erreichbar ist zb localhost
+- Web App Manifest (manifest.webmanifest), das ist ein JSON mit Name, Icons, Start‑URL, display: "standalone" usw. Sagt dem Browser mach es installierbereit
+- Service Worker mit einer JS‑Datei, die im Hintergrund läuft, Netzwerk abfängt und Dateien cacht. Wenn in Cache -> offline Modus möglich
+- Installierbarkeit, also dass man es zum Homescreen hinzufügen kann (ob handy oder laptop egal)
+
+
+## Änderungen am Code
+### frontend/package.json Package hinzugefügt
+folgendes package hinzugefügt:
+````
+"@vitejs/plugin-vue": "^6.0.1",
+"vite": "^7.2.4",
+"vite-plugin-pwa": "^1.2.0"
+````
+
+"vite-plugin-pwa" ist das Paket, das beim Build automatisch ein Manifest und einen Service Worker erzeugt und die App beim Browser als PWA "anmeldet"
+
+#### Fehler die wir hatten:
+Man muss im frontend/ Ordner 
+````
+cd frontend
+npm install
+````
+ausführen sonst wirds nicht geladen. Offensichtlich aber vergessen daher haben wir gestrugglet damit wieso wir einen Fehler haben
+
+### frontend/vite.config.js PWA‑Konfiguration
+
+
+### frontend/index.html
+Oben im head müssen wir hinzufügen, dass man es über iPhone hinzufügen kann:
+````html
+<meta charset="UTF-8">
+<link rel="icon" href="/favicon.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="apple-touch-icon" href="/pwa-192x192.png">
+<title>VenLab</title>
+````
+
+
+
